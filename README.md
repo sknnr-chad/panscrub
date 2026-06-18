@@ -1,0 +1,75 @@
+# panscrub
+
+Sanitize PAN-OS XML config / snapshot files so they can be safely shared with
+colleagues, vendors, or an AI assistant — without leaking credentials, keys, or
+your network topology.
+
+> ⚠️ **Alpha.** Level 1 (secret stripping) works today. Always eyeball the
+> output before sharing, and please open issues for any element types panscrub
+> misses — coverage is the whole point.
+
+## Why
+
+A PAN-OS config is a goldmine of secrets: admin password hashes (`phash`),
+IPSec pre-shared keys, certificate private keys, SNMP community strings,
+RADIUS/TACACS/LDAP secrets, API keys — plus your real IPs and hostnames. You
+can't paste that into a chat window. panscrub strips it first.
+
+## Two levels
+
+| Level | What it does | Reversible? |
+|-------|--------------|-------------|
+| **1** (default) | Strips cryptographic material & credentials (keys, hashes, PSKs, secrets). No analytical value, so it's removed outright. | No — gone for good |
+| **2** *(coming soon)* | Also anonymizes IPs/hostnames **consistently and subnet-preserving**, with a saved mapping so you can translate AI advice back to your real network. | Yes — via mapping file |
+
+If you only care about keeping keys and hashes out of an AI chat (the common
+case), **Level 1 is all you need.**
+
+## Install
+
+```bash
+pip install panscrub        # once published
+# or, from source:
+pip install -e ".[dev]"
+```
+
+## Usage
+
+```bash
+# Strip secrets -> writes config.xml.sanitized.xml next to the source
+panscrub config.xml
+
+# Choose the output path
+panscrub config.xml -o safe.xml
+
+# Overwrite in place (careful)
+panscrub config.xml --in-place
+```
+
+panscrub prints a redaction summary to stderr:
+
+```
+panscrub: redacted 6 secret element(s) -> config.xml.sanitized.xml
+     2  password
+     1  IKE/IPSec pre-shared key
+     1  certificate private key
+     ...
+```
+
+## How it works
+
+panscrub parses the XML with `lxml` and matches **leaf element tag names**
+against an auditable ruleset (`src/panscrub/rules.py`). PAN-OS uses stable tag
+names for secret-bearing leaves regardless of nesting, which makes this both
+robust and easy to review. The design is **fail-closed**: when a tag is known
+to carry a secret, its contents are removed even if we can't anonymize them.
+
+## Contributing
+
+The ruleset is the heart of the project. If your config has a secret-bearing
+element panscrub doesn't catch, that's a bug — please file it (with the element
+name, not the secret!) or PR an addition to `LEVEL1_RULES`.
+
+## License
+
+MIT
