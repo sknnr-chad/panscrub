@@ -20,10 +20,41 @@ can't paste that into a chat window. panscrub strips it first.
 | Level | What it does | Reversible? |
 |-------|--------------|-------------|
 | **1** (default) | Strips cryptographic material & credentials (keys, hashes, PSKs, secrets). No analytical value, so it's removed outright. | No — gone for good |
-| **2** *(coming soon)* | Also anonymizes IPs/hostnames **consistently and subnet-preserving**, with a saved mapping so you can translate AI advice back to your real network. | Yes — via mapping file |
+| **2** | Also anonymizes IPs, FQDNs, and the device hostname **consistently and subnet-preserving**, saving a mapping so you can translate AI advice back to your real network. | Yes — via mapping file |
 
 If you only care about keeping keys and hashes out of an AI chat (the common
 case), **Level 1 is all you need.**
+
+### Level 2: structure-preserving anonymization
+
+```bash
+# Strip secrets AND anonymize IPs/FQDNs/hostnames. Saves a mapping sidecar.
+panscrub config.xml --level 2
+#   -> config.xml.sanitized.xml         (safe to share)
+#   -> config.xml.panscrub-map.json     (SENSITIVE - keep private)
+
+# Later, translate Claude's advice back to your real network:
+panscrub advice.txt --restore --map config.xml.panscrub-map.json
+```
+
+- **IPs** use a prefix-preserving transform (Crypto-PAn style): any subnet
+  relationship is retained — hosts in the same real /24 land in the same
+  anonymized /24 — so topology stays analyzable. Special-use addresses
+  (`0.0.0.0`, loopback, broadcast) are left intact because they carry meaning.
+- **FQDNs** map to `exampleN.com`, with shared real domains mapped consistently
+  so "these hosts are in the same domain" survives. Wildcards (`*.example.com`)
+  and domains embedded in object names are handled.
+- **The device hostname** (`<hostname>`/`<devicename>`) becomes `device-N`.
+- The same mapping keys produce the **same** anonymized output on re-runs, so
+  diffs across snapshots stay meaningful. Reuse the map file to keep it stable.
+
+**The mapping file is as sensitive as the original config** — it reverses the
+anonymization. panscrub gitignores `*.panscrub-map.json` by default; never share it.
+
+**Known limitations (Level 2):** bare hostnames outside the `<hostname>` element
+aren't anonymized (too ambiguous to match safely); usernames in `user@domain`
+are left while the domain is anonymized; IPv6 is anonymized but less battle-tested
+than IPv4. Always eyeball Level 2 output before sharing.
 
 ## Install
 

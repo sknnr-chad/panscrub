@@ -7,8 +7,14 @@ from pathlib import Path
 
 import click
 
+from .anonymizer import anonymize_bytes, restore_text
 from .auditor import audit_bytes
+from .mapping import Mapping
 from .sanitizer import sanitize_bytes
+
+
+def _default_map_path(source: Path) -> Path:
+    return source.with_suffix(source.suffix + ".panscrub-map.json")
 
 
 @click.command()
@@ -19,15 +25,28 @@ from .sanitizer import sanitize_bytes
     type=click.IntRange(1, 2),
     default=1,
     show_default=True,
-    help="1: strip secrets (keys/hashes/PSKs). 2: also anonymize IPs/hostnames (coming soon).",
+    help="1: strip secrets (keys/hashes/PSKs). 2: also anonymize IPs/FQDNs/hostnames.",
 )
 @click.option(
     "-o",
     "--output",
     type=click.Path(dir_okay=False, path_type=Path),
-    help="Write sanitized XML here. Defaults to <source>.sanitized.xml.",
+    help="Write output here. Defaults to <source>.sanitized.xml (or stdout for --restore).",
 )
 @click.option("--in-place", is_flag=True, help="Overwrite SOURCE in place.")
+@click.option(
+    "--map",
+    "map_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Mapping file for Level 2 / --restore. Defaults to <source>.panscrub-map.json. "
+    "SENSITIVE - it reverses anonymization; never share it.",
+)
+@click.option(
+    "--restore",
+    is_flag=True,
+    help="Reverse mode: translate anonymized values in SOURCE back to real ones "
+    "using --map. Useful for mapping AI advice back onto your real network.",
+)
 @click.option(
     "--check",
     is_flag=True,
@@ -45,17 +64,28 @@ def main(
     level: int,
     output: Path | None,
     in_place: bool,
+    map_path: Path | None,
+    restore: bool,
     check: bool,
     report: bool,
 ) -> None:
     """Sanitize a PAN-OS XML config/snapshot so it's safe to share or send to AI."""
-    if level >= 2:
-        raise click.ClickException(
-            "Level 2 (structural anonymization) is not implemented yet. Use --level 1."
-        )
+    if restore:
+        _run_restore(source, output, map_path)
+        return
+
+    map_file = map_path or _default_map_path(source)
 
     data = source.read_bytes()
     result = sanitize_bytes(data, level=level)
+    xml = result.xml
+
+    anon = None
+    if level >= 2:
+        mapping = Mapping.load(map_file) if map_file.exists() else Mapping.new()
+        anon = anonymize_bytes(xml, mapping)
+        xml = anon.xml
+        mapping.save(map_file)
 
     if in_place:
         dest = source
@@ -63,8 +93,7 @@ def main(
         dest = output
     else:
         dest = source.with_suffix(source.suffix + ".sanitized.xml")
-
-    dest.write_bytes(result.xml)
+    dest.write_bytes(xml)
 
     if result.count == 0:
         click.echo(
@@ -81,9 +110,20 @@ def main(
             by_reason[f.reason] = by_reason.get(f.reason, 0) + 1
         for reason, n in sorted(by_reason.items(), key=lambda kv: -kv[1]):
             click.echo(f"  {n:>4}  {reason}", err=True)
+        if anon is not None:
+            click.echo(
+                f"panscrub: anonymized {anon.replacements} value(s) "
+                f"({anon.mapping.total} unique) -> mapping saved to {map_file}",
+                err=True,
+            )
+            click.echo(
+                "  NOTE: the mapping file is sensitive - it reverses "
+                "anonymization. Keep it private.",
+                err=True,
+            )
 
     if check:
-        suspicions = audit_bytes(result.xml)
+        suspicions = audit_bytes(xml)
         if suspicions:
             click.echo(
                 f"panscrub --check: {len(suspicions)} residual secret-looking "
@@ -94,6 +134,20 @@ def main(
                 click.echo(f"  ! {s.reason}: {s.path}  [{s.snippet}]", err=True)
             raise SystemExit(2)
         click.echo("panscrub --check: clean - no residual secrets detected.", err=True)
+
+
+def _run_restore(source: Path, output: Path | None, map_path: Path | None) -> None:
+    if map_path is None:
+        raise click.ClickException("--restore requires --map <mapping file>.")
+    if not map_path.exists():
+        raise click.ClickException(f"mapping file not found: {map_path}")
+    mapping = Mapping.load(map_path)
+    restored = restore_text(source.read_text(), mapping)
+    if output is not None:
+        output.write_text(restored)
+        click.echo(f"panscrub: restored -> {output}", err=True)
+    else:
+        click.echo(restored, nl=False)
 
 
 if __name__ == "__main__":
