@@ -108,7 +108,17 @@ def sanitize_tree(tree: etree._ElementTree, level: int = 1) -> Result:
 
 
 def sanitize_bytes(data: bytes, level: int = 1) -> Result:
-    """Sanitize raw XML bytes."""
-    parser = etree.XMLParser(remove_blank_text=False, resolve_entities=False)
+    """Sanitize raw XML bytes.
+
+    Comments and processing instructions are dropped during parse: they are not
+    config data and can themselves carry secrets (e.g. an admin note containing
+    a password), which the tag-driven strip would otherwise never see.
+    """
+    parser = etree.XMLParser(
+        remove_blank_text=False,
+        resolve_entities=False,
+        remove_comments=True,
+        remove_pis=True,
+    )
     tree = etree.ElementTree(etree.fromstring(data, parser))
     return sanitize_tree(tree, level=level)

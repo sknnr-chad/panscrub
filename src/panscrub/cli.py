@@ -71,6 +71,10 @@ def main(
 ) -> None:
     """Sanitize a PAN-OS XML config/snapshot so it's safe to share or send to AI."""
     if restore:
+        if in_place:
+            raise click.ClickException(
+                "--restore does not support --in-place; use -o/--output or stdout."
+            )
         _run_restore(source, output, map_path)
         return
 

@@ -134,6 +134,30 @@ def test_domain_with_hyphen_ip_suffix_scrubbed():
     assert "acme-real.gov" not in out.xml.decode()
 
 
+def test_embedded_domain_not_seeded_elsewhere():
+    # The domain appears ONLY in a hyphen-IP object name (Codex medium finding):
+    # it must still be anonymized without being discovered via a clean FQDN.
+    body = "<member>portal.acme-real.gov-16.37.1.63</member>"
+    out = anonymize_bytes(_xml(body), Mapping.new())
+    assert "acme-real.gov" not in out.xml.decode()
+
+
+def test_embedded_domain_trailing_numeric_label_not_seeded():
+    body = "<certificate>star.acme-real.com.2026</certificate>"
+    out = anonymize_bytes(_xml(body), Mapping.new())
+    assert "acme-real.com" not in out.xml.decode()
+
+
+def test_multi_label_tld_preserved_as_one_domain():
+    # co.uk style must not be clipped to '.co'.
+    body = "<a>www.acme-real.co.uk</a>"
+    out = anonymize_bytes(_xml(body), Mapping.new())
+    text = out.xml.decode()
+    assert "acme-real.co.uk" not in text
+    # Registrable grouping uses the last two labels; the point is no leak.
+    assert "acme-real" not in text
+
+
 def test_hostname_element_anonymized():
     body = "<deviceconfig><system><hostname>PA-FW-NYC-01</hostname></system></deviceconfig>"
     out = anonymize_bytes(_xml(body), Mapping.new())

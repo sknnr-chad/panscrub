@@ -48,6 +48,23 @@ def test_idempotent_findings_do_not_inflate():
     assert second.count == 0  # nothing new to redact on a clean file
 
 
+def test_comment_with_secret_is_removed():
+    # An XML comment carrying a secret must not survive sanitization.
+    data = b"<config><!-- admin hash $5$abcd$0tm9SixJwwOkFkDnEqVw/ --><a>x</a></config>"
+    out = sanitize_bytes(data, level=1).xml.decode()
+    assert "$5$abcd$" not in out
+    assert "admin hash" not in out
+    # And --check confirms nothing leaked.
+    assert audit_bytes(sanitize_bytes(data, level=1).xml) == []
+
+
+def test_audit_flags_secret_in_raw_comment():
+    # Defense in depth: auditing arbitrary input still catches comment secrets.
+    data = b"<config><!-- psk $1$xy$abcdefgh12345678 --></config>"
+    sus = audit_bytes(data)
+    assert any("comment" in s.reason for s in sus)
+
+
 def test_clean_config_reports_zero():
     body = "<entry name='web'><ip-netmask>10.1.1.10/32</ip-netmask></entry>"
     assert sanitize_bytes(_xml(body), level=1).count == 0

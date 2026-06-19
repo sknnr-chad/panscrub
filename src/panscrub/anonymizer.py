@@ -59,7 +59,12 @@ _FQDN_RE = re.compile(
     r"(?:\*\.)?"  # optional wildcard prefix (e.g. *.example.com)
     r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+"
     r"[A-Za-z]{2,63}"
-    r"(?![\w.-])"
+    # End boundary: the TLD cannot be extended by an alphanumeric, and a real
+    # domain never continues past its TLD. So a following '-' (the PAN-OS
+    # 'fqdn-1.2.3.4' object-name convention) or '.<digit>' (a trailing label
+    # like '.2026') is a separator, and we stop there -- catching domains
+    # embedded in object names. '.<letter>' IS a continuation (e.g. co.uk).
+    r"(?![A-Za-z0-9])(?!\.[A-Za-z])"
 )
 
 
@@ -237,7 +242,12 @@ def anonymize_tree(tree: etree._ElementTree, mapping: Mapping) -> AnonResult:
 
 
 def anonymize_bytes(data: bytes, mapping: Mapping) -> AnonResult:
-    parser = etree.XMLParser(remove_blank_text=False, resolve_entities=False)
+    parser = etree.XMLParser(
+        remove_blank_text=False,
+        resolve_entities=False,
+        remove_comments=True,
+        remove_pis=True,
+    )
     tree = etree.ElementTree(etree.fromstring(data, parser))
     return anonymize_tree(tree, mapping)
 

@@ -109,6 +109,10 @@ names for secret-bearing leaves regardless of nesting, which makes this both
 robust and easy to review. The design is **fail-closed**: when a tag is known
 to carry a secret, its contents are removed even if we can't anonymize them.
 
+XML comments and processing instructions are dropped during parsing — they are
+not config data and can themselves hide secrets (e.g. an admin note with a
+password) that a tag-driven strip would never see.
+
 As a second layer, Level 1 also strips PAN-OS field-encrypted values (the
 distinctive `-AQ==` marker) **by content, wherever they appear** — so an
 encrypted secret in a tag the ruleset doesn't recognize is still removed, not

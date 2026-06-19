@@ -98,6 +98,21 @@ def audit_bytes(data: bytes) -> list[Suspicion]:
 
     for el in root.iter():
         if not isinstance(el.tag, str):
+            # Comments / PIs: not config, but can still hide secrets. Scan them
+            # against the high-confidence signatures (defense in depth — the
+            # sanitizer drops these, but audit may run on arbitrary input).
+            ctext = (el.text or "").strip()
+            if ctext:
+                for reason, pattern in _SIGNATURES:
+                    if pattern.search(ctext):
+                        suspicions.append(
+                            Suspicion(
+                                f"{reason} (in comment)",
+                                roottree.getpath(el),
+                                _redact_snippet(ctext),
+                            )
+                        )
+                        break
             continue
         text = (el.text or "").strip()
         if not text or text == REDACTION_TOKEN:
