@@ -78,6 +78,13 @@ names for secret-bearing leaves regardless of nesting, which makes this both
 robust and easy to review. The design is **fail-closed**: when a tag is known
 to carry a secret, its contents are removed even if we can't anonymize them.
 
+As a second layer, Level 1 also strips PAN-OS field-encrypted values (the
+distinctive `-AQ==` marker) **by content, wherever they appear** — so an
+encrypted secret in a tag the ruleset doesn't recognize is still removed, not
+merely flagged. Every redaction leaves the same `__PANSCRUB_REDACTED__` token,
+and panscrub warns loudly if a run redacts **zero** secrets (usually the wrong
+file or a ruleset gap).
+
 ## Contributing
 
 The ruleset is the heart of the project. If your config has a secret-bearing

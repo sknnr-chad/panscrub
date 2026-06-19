@@ -66,6 +66,14 @@ def main(
 
     dest.write_bytes(result.xml)
 
+    if result.count == 0:
+        click.echo(
+            f"panscrub: WARNING - 0 secrets redacted from {source.name}. "
+            "This may mean the wrong file, an already-sanitized file, or a "
+            "ruleset gap. Inspect before trusting the output.",
+            err=True,
+        )
+
     if report:
         click.echo(f"panscrub: redacted {result.count} secret element(s) -> {dest}", err=True)
         by_reason: dict[str, int] = {}

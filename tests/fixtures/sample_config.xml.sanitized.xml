@@ -1,0 +1,50 @@
+<config version="11.1.0" urldb="paloaltonetworks">
+  <mgt-config>
+    <users>
+      <entry name="admin">
+        <phash>__PANSCRUB_REDACTED__</phash>
+      </entry>
+    </users>
+  </mgt-config>
+  <devices>
+    <entry name="localhost.localdomain">
+      <network>
+        <ike>
+          <gateway>
+            <entry name="branch-vpn">
+              <authentication>
+                <pre-shared-key>
+                  </pre-shared-key>
+              </authentication>
+              <peer-address>
+                <ip>203.0.113.42</ip>
+              </peer-address>
+            </entry>
+          </gateway>
+        </ike>
+      </network>
+      <vsys>
+        <entry name="vsys1">
+          <address>
+            <entry name="web-server">
+              <ip-netmask>10.1.1.10/32</ip-netmask>
+            </entry>
+          </address>
+        </entry>
+      </vsys>
+    </entry>
+  </devices>
+  <shared>
+    <certificate>
+      <entry name="fw-cert">
+        <private-key>__PANSCRUB_REDACTED__</private-key>
+        <public-key>-----BEGIN CERTIFICATE-----MIID...-----END CERTIFICATE-----</public-key>
+      </entry>
+    </certificate>
+    <snmp>
+      <v2c>
+        <community>__PANSCRUB_REDACTED__</community>
+      </v2c>
+    </snmp>
+  </shared>
+</config>

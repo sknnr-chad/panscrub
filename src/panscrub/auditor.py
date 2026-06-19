@@ -18,20 +18,19 @@ from dataclasses import dataclass
 
 from lxml import etree
 
-from .rules import REDACTION_TOKEN
+from .rules import PANOS_ENCRYPTED_RE, REDACTION_TOKEN
 
 # --- Signature patterns: high-confidence secret shapes -----------------------
 
 _PEM_RE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
 # Unix-style password hashes: $1$, $5$, $6$, $apr1$, bcrypt $2b$ ...
 _HASH_RE = re.compile(r"\$[0-9a-z]{1,6}\$[./A-Za-z0-9$]{8,}")
-# PAN-OS field-encrypted values are prefixed with -AQ== style base64 markers.
-_PANOS_ENC_RE = re.compile(r"-AQ\=\=|^AQ==")
 
 _SIGNATURES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("PEM private key", _PEM_RE),
     ("unix password hash", _HASH_RE),
-    ("PAN-OS encrypted value", _PANOS_ENC_RE),
+    # Shares the sanitizer's pattern so the two can't drift apart.
+    ("PAN-OS encrypted value", PANOS_ENCRYPTED_RE),
 )
 
 # --- Entropy heuristic for opaque blobs --------------------------------------

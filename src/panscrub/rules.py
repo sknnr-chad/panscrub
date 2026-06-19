@@ -18,10 +18,17 @@ is handled by the anonymizer, not this table, and lands in a later commit.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 #: Token substituted for stripped (Level 1) secret values.
 REDACTION_TOKEN = "__PANSCRUB_REDACTED__"
+
+#: PAN-OS field-encrypted values carry a distinctive ``-AQ==`` / ``AQ==`` marker.
+#: Level 1 strips these by *content* wherever they appear, so a field-encrypted
+#: secret in a tag the ruleset doesn't know about still can't leak. The marker
+#: is specific enough that matching it won't touch ordinary config data.
+PANOS_ENCRYPTED_RE = re.compile(r"-AQ==|^AQ==")
 
 
 @dataclass(frozen=True)
