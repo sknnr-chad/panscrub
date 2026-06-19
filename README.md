@@ -44,7 +44,21 @@ panscrub config.xml -o safe.xml
 
 # Overwrite in place (careful)
 panscrub config.xml --in-place
+
+# Strip, then audit the output for anything secret-looking that slipped
+# through (by content, regardless of tag name). Exits non-zero if so.
+panscrub config.xml --check
 ```
+
+### `--check`: the safety net
+
+The sanitizer only removes secrets in elements it *knows about*. `--check`
+scans the sanitized output for values that *look like* secrets anywhere —
+PEM private-key blocks, unix password hashes, PAN-OS encrypted markers, and
+high-entropy base64 blobs — so a secret hidden in an unexpected element can't
+slip out silently. It's heuristic and errs toward flagging; public certificate
+bodies are exempted to keep the signal clean. A misplaced *private* key is
+still caught even in an exempt tag.
 
 panscrub prints a redaction summary to stderr:
 

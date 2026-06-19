@@ -7,6 +7,7 @@ from pathlib import Path
 
 import click
 
+from .auditor import audit_bytes
 from .sanitizer import sanitize_bytes
 
 
@@ -28,12 +29,25 @@ from .sanitizer import sanitize_bytes
 )
 @click.option("--in-place", is_flag=True, help="Overwrite SOURCE in place.")
 @click.option(
+    "--check",
+    is_flag=True,
+    help="Audit the sanitized output for residual secret-looking values "
+    "(by content, not tag name). Exits non-zero if any are found.",
+)
+@click.option(
     "--report/--no-report",
     default=True,
     show_default=True,
     help="Print a summary of what was redacted to stderr.",
 )
-def main(source: Path, level: int, output: Path | None, in_place: bool, report: bool) -> None:
+def main(
+    source: Path,
+    level: int,
+    output: Path | None,
+    in_place: bool,
+    check: bool,
+    report: bool,
+) -> None:
     """Sanitize a PAN-OS XML config/snapshot so it's safe to share or send to AI."""
     if level >= 2:
         raise click.ClickException(
@@ -59,6 +73,19 @@ def main(source: Path, level: int, output: Path | None, in_place: bool, report: 
             by_reason[f.reason] = by_reason.get(f.reason, 0) + 1
         for reason, n in sorted(by_reason.items(), key=lambda kv: -kv[1]):
             click.echo(f"  {n:>4}  {reason}", err=True)
+
+    if check:
+        suspicions = audit_bytes(result.xml)
+        if suspicions:
+            click.echo(
+                f"panscrub --check: {len(suspicions)} residual secret-looking "
+                "value(s) found. Review before sharing:",
+                err=True,
+            )
+            for s in suspicions:
+                click.echo(f"  ! {s.reason}: {s.path}  [{s.snippet}]", err=True)
+            raise SystemExit(2)
+        click.echo("panscrub --check: clean - no residual secrets detected.", err=True)
 
 
 if __name__ == "__main__":
