@@ -57,6 +57,10 @@ LEVEL1_RULES: tuple[Rule, ...] = (
     Rule("api-key", "API key"),
     Rule("client-secret", "OAuth/IdP client secret"),
     Rule("community", "SNMP community string"),
+    # User-ID / GlobalProtect agent credentials
+    Rule("wmi-password", "User-ID WMI account password"),
+    Rule("uninstall-password", "GlobalProtect uninstall password"),
+    Rule("agent-user-override-key", "GlobalProtect user-override key"),
 )
 
 #: Fast lookup: tag name -> Rule (Level 1).
