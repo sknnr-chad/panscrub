@@ -17,7 +17,10 @@ def test_clean_config_has_no_suspicions():
 
 def test_catches_pem_key_in_innocuous_tag():
     # Secret hidden in a tag the sanitizer ruleset does NOT know about.
-    body = "<custom-blob>-----BEGIN PRIVATE KEY-----MIIEvQIBADAN-----END PRIVATE KEY-----</custom-blob>"
+    body = (
+        "<custom-blob>-----BEGIN PRIVATE KEY-----"
+        "MIIEvQIBADAN-----END PRIVATE KEY-----</custom-blob>"
+    )
     sus = audit_bytes(_xml(body))
     assert any("PEM" in s.reason for s in sus)
 
