@@ -16,3 +16,6 @@ venv/
 # panscrub: mapping files are sensitive (real<->fake topology). Never commit them.
 *.panscrub-map.json
 *.map.json
+
+# panscrub: sanitized output is a build artifact, not source.
+*.sanitized.xml
