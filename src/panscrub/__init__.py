@@ -5,7 +5,7 @@ from .auditor import Suspicion, audit_bytes
 from .mapping import Mapping
 from .sanitizer import Finding, Result, sanitize_bytes, sanitize_tree
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "AnonResult",

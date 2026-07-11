@@ -1,12 +1,17 @@
 # panscrub
 
+[![CI](https://github.com/sknnr-chad/panscrub/actions/workflows/ci.yml/badge.svg)](https://github.com/sknnr-chad/panscrub/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/panscrub)](https://pypi.org/project/panscrub/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 Sanitize PAN-OS XML config / snapshot files so they can be safely shared with
 colleagues, vendors, or an AI assistant — without leaking credentials, keys, or
 your network topology.
 
-> ⚠️ **Alpha.** Level 1 (secret stripping) works today. Always eyeball the
-> output before sharing, and please open issues for any element types panscrub
-> misses — coverage is the whole point.
+> ⚠️ **Beta.** Validated against real PAN-OS snapshots, but no sanitizer can
+> guarantee completeness against every config shape. Always eyeball the output
+> before sharing, run `--check`, and please report any element panscrub misses
+> (see [SECURITY.md](SECURITY.md)) — coverage is the whole point.
 
 ## Why
 
