@@ -38,8 +38,8 @@ def _default_map_path(source: Path) -> Path:
     "--map",
     "map_path",
     type=click.Path(dir_okay=False, path_type=Path),
-    help="Mapping file for Level 2 / --restore. Defaults to <source>.panscrub-map.json. "
-    "SENSITIVE - it reverses anonymization; never share it.",
+    help="Mapping file. Defaults to <source>.panscrub-map.json when sanitizing; "
+    "required for --restore. SENSITIVE - it reverses anonymization; never share it.",
 )
 @click.option(
     "--restore",

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from lxml import etree
 
-from .rules import PANOS_ENCRYPTED_RE, REDACTION_TOKEN
+from .rules import PANOS_ENCRYPTED_RE, REDACTION_TOKEN, URL_USERINFO_RE
 
 # --- Signature patterns: high-confidence secret shapes -----------------------
 
@@ -29,8 +29,9 @@ _HASH_RE = re.compile(r"\$[0-9a-z]{1,6}\$[./A-Za-z0-9$]{8,}")
 _SIGNATURES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("PEM private key", _PEM_RE),
     ("unix password hash", _HASH_RE),
-    # Shares the sanitizer's pattern so the two can't drift apart.
+    # These two share the sanitizer's patterns so the layers can't drift apart.
     ("PAN-OS encrypted value", PANOS_ENCRYPTED_RE),
+    ("URL-embedded credentials", URL_USERINFO_RE),
 )
 
 # --- Entropy heuristic for opaque blobs --------------------------------------
@@ -90,61 +91,63 @@ def _redact_snippet(value: str, limit: int = 24) -> str:
     return v if len(v) <= limit else v[:limit] + "..."
 
 
+def _scan_value(
+    value: str | None,
+    path: str,
+    label: str,
+    suspicions: list[Suspicion],
+    skip_entropy: bool = False,
+) -> None:
+    """Run signature (and optionally entropy) checks over one text value."""
+    text = (value or "").strip()
+    if not text or text == REDACTION_TOKEN:
+        return
+    for reason, pattern in _SIGNATURES:
+        if pattern.search(text):
+            suspicions.append(Suspicion(f"{reason}{label}", path, _redact_snippet(text)))
+            return
+    if skip_entropy:
+        return
+    # Entropy check only on opaque, blob-like tokens to limit noise.
+    for token in _BLOBISH_RE.findall(text):
+        if _looks_encoded(token) and _shannon_entropy(token) >= _ENTROPY_BITS_THRESHOLD:
+            suspicions.append(
+                Suspicion(f"high-entropy blob{label}", path, _redact_snippet(token))
+            )
+            return
+
+
 def audit_bytes(data: bytes) -> list[Suspicion]:
-    """Scan XML bytes for values that look like residual secrets."""
+    """Scan XML bytes for values that look like residual secrets.
+
+    Covers element text, tail text, attribute values, and comment/PI content —
+    everywhere character data can live in an XML document — so a secret can't
+    hide in a location the element-oriented sanitizer doesn't model.
+    """
     root = etree.fromstring(data)
     roottree = root.getroottree()
     suspicions: list[Suspicion] = []
 
     for el in root.iter():
+        path = roottree.getpath(el)
         if not isinstance(el.tag, str):
-            # Comments / PIs: not config, but can still hide secrets. Scan them
-            # against the high-confidence signatures (defense in depth — the
-            # sanitizer drops these, but audit may run on arbitrary input).
-            ctext = (el.text or "").strip()
-            if ctext:
-                for reason, pattern in _SIGNATURES:
-                    if pattern.search(ctext):
-                        suspicions.append(
-                            Suspicion(
-                                f"{reason} (in comment)",
-                                roottree.getpath(el),
-                                _redact_snippet(ctext),
-                            )
-                        )
-                        break
+            # Comments / PIs: not config, but can still hide secrets (defense
+            # in depth — the sanitizer drops these, but audit may run on
+            # arbitrary input). Signatures only: comment prose is too noisy
+            # for the entropy heuristic.
+            _scan_value(el.text, path, " (in comment)", suspicions, skip_entropy=True)
+            _scan_value(el.tail, path, " (tail text)", suspicions)
             continue
-        text = (el.text or "").strip()
-        if not text or text == REDACTION_TOKEN:
-            continue
-
-        matched = False
-        for reason, pattern in _SIGNATURES:
-            if pattern.search(text):
-                suspicions.append(
-                    Suspicion(reason, roottree.getpath(el), _redact_snippet(text))
-                )
-                matched = True
-                break
-        if matched:
-            continue
-
-        if _local_tag(el) in _PUBLIC_BLOB_TAGS:
-            continue
-
-        # Entropy check only on opaque, blob-like tokens to limit noise.
-        for token in _BLOBISH_RE.findall(text):
-            if (
-                _looks_encoded(token)
-                and _shannon_entropy(token) >= _ENTROPY_BITS_THRESHOLD
-            ):
-                suspicions.append(
-                    Suspicion(
-                        f"high-entropy blob in <{_local_tag(el)}>",
-                        roottree.getpath(el),
-                        _redact_snippet(token),
-                    )
-                )
-                break
+        tag = _local_tag(el)
+        _scan_value(
+            el.text,
+            path,
+            f" in <{tag}>",
+            suspicions,
+            skip_entropy=tag in _PUBLIC_BLOB_TAGS,
+        )
+        _scan_value(el.tail, path, f" (tail of <{tag}>)", suspicions)
+        for attr, value in el.attrib.items():
+            _scan_value(value, path, f" (in @{attr})", suspicions)
 
     return suspicions

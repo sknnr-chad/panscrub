@@ -85,10 +85,12 @@ panscrub config.xml --check
 
 The sanitizer only removes secrets in elements it *knows about*. `--check`
 scans the sanitized output for values that *look like* secrets anywhere —
-PEM private-key blocks, unix password hashes, PAN-OS encrypted markers, and
-high-entropy base64 blobs — so a secret hidden in an unexpected element can't
-slip out silently. It's heuristic and errs toward flagging; public certificate
-bodies are exempted to keep the signal clean. A misplaced *private* key is
+PEM private-key blocks, unix password hashes, PAN-OS encrypted markers,
+URL-embedded credentials (`scheme://user:pass@host`), and high-entropy base64
+blobs — in element text, tail text, attribute values, and comments, so a
+secret can't hide in a location the tag-driven strip doesn't model. It's
+heuristic and errs toward flagging; public certificate bodies are exempted
+from the entropy check to keep the signal clean. A misplaced *private* key is
 still caught even in an exempt tag.
 
 panscrub prints a redaction summary to stderr:
@@ -114,11 +116,13 @@ not config data and can themselves hide secrets (e.g. an admin note with a
 password) that a tag-driven strip would never see.
 
 As a second layer, Level 1 also strips PAN-OS field-encrypted values (the
-distinctive `-AQ==` marker) **by content, wherever they appear** — so an
-encrypted secret in a tag the ruleset doesn't recognize is still removed, not
-merely flagged. Every redaction leaves the same `__PANSCRUB_REDACTED__` token,
-and panscrub warns loudly if a run redacts **zero** secrets (usually the wrong
-file or a ruleset gap).
+distinctive `-AQ==` marker) **by content, wherever they appear** — element
+text, tail text, or attribute values — so an encrypted secret in a tag the
+ruleset doesn't recognize is still removed, not merely flagged. Credentials
+embedded in URLs (`https://user:password@host/...`, as in EDL sources) have
+their userinfo redacted while the host is kept for analysis. Every redaction
+leaves the same `__PANSCRUB_REDACTED__` token, and panscrub warns loudly if a
+run redacts **zero** secrets (usually the wrong file or a ruleset gap).
 
 ## Contributing
 

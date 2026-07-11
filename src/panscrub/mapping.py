@@ -63,6 +63,12 @@ class Mapping:
 
     def save(self, path: Path) -> None:
         path.write_text(json.dumps(self.to_dict(), indent=2, sort_keys=True))
+        # Owner-only permissions where the OS supports it (no-op on Windows):
+        # this file reverses the anonymization and must stay private.
+        try:
+            os.chmod(path, 0o600)
+        except OSError:  # pragma: no cover - platform dependent
+            pass
 
     @classmethod
     def load(cls, path: Path) -> Mapping:

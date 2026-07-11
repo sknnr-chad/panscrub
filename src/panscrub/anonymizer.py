@@ -109,7 +109,13 @@ class _Engine:
         registrable = ".".join(labels[-2:]).lower()
         fake_domain = self.m.domain.get(registrable)
         if fake_domain is None:
-            fake_domain = f"example{len(self.m.domain) + 1}.com"
+            # Collision guard: never issue a fake that equals a real domain
+            # seen in the config, or --restore would be ambiguous.
+            n = len(self.m.domain) + 1
+            fake_domain = f"example{n}.com"
+            while fake_domain in self.m.domain:
+                n += 1
+                fake_domain = f"example{n}.com"
             self.m.domain[registrable] = fake_domain
         if len(labels) > 2:
             fake = f"host{len(self.m.fqdn) + 1}.{fake_domain}"
@@ -122,7 +128,11 @@ class _Engine:
         cached = self.m.hostname.get(value)
         if cached is not None:
             return cached
-        fake = f"device-{len(self.m.hostname) + 1}"
+        n = len(self.m.hostname) + 1
+        fake = f"device-{n}"
+        while fake in self.m.hostname:  # same collision guard as domains
+            n += 1
+            fake = f"device-{n}"
         self.m.hostname[value] = fake
         return fake
 
@@ -197,6 +207,8 @@ class _Engine:
                     el.set(attr, dom_re.sub(repl, value))
             if el.text:
                 el.text = dom_re.sub(repl, el.text)
+            if el.tail:
+                el.tail = dom_re.sub(repl, el.tail)
 
 
 def _local_tag(el: etree._Element) -> str:
@@ -221,6 +233,10 @@ def anonymize_tree(tree: etree._ElementTree, mapping: Mapping) -> AnonResult:
         for attr, value in el.attrib.items():
             if value and value.strip() and value.strip() != REDACTION_TOKEN:
                 el.set(attr, engine.transform_text(value))
+
+        # Tail text can carry values too (rare in PAN-OS, cheap to cover).
+        if el.tail and el.tail.strip():
+            el.tail = engine.transform_text(el.tail)
 
         text = el.text
         if not text or not text.strip() or text.strip() == REDACTION_TOKEN:

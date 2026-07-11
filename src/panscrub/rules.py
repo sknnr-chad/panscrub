@@ -30,6 +30,11 @@ REDACTION_TOKEN = "__PANSCRUB_REDACTED__"
 #: is specific enough that matching it won't touch ordinary config data.
 PANOS_ENCRYPTED_RE = re.compile(r"-AQ==|^AQ==")
 
+#: Credentials embedded in a URL (``scheme://user:password@host``), as seen in
+#: EDL sources, syslog/HTTP server profiles, and similar. The userinfo portion
+#: is a secret; the host is structural data handled by Level 2.
+URL_USERINFO_RE = re.compile(r"(://)([^/\s@:]+):([^/\s@]+)@")
+
 
 @dataclass(frozen=True)
 class Rule:

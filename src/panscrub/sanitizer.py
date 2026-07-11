@@ -6,7 +6,20 @@ from dataclasses import dataclass, field
 
 from lxml import etree
 
-from .rules import PANOS_ENCRYPTED_RE, REDACTION_TOKEN, rule_for_tag
+from .rules import (
+    PANOS_ENCRYPTED_RE,
+    REDACTION_TOKEN,
+    URL_USERINFO_RE,
+    rule_for_tag,
+)
+
+_URL_CREDS_REASON = "URL-embedded credentials (user:password@)"
+_ENCRYPTED_REASON = "PAN-OS field-encrypted value (by content)"
+
+
+def _redact_userinfo(text: str) -> str:
+    """Replace ``://user:password@`` with ``://<token>@``, keeping the host."""
+    return URL_USERINFO_RE.sub(lambda m: f"{m.group(1)}{REDACTION_TOKEN}@", text)
 
 
 @dataclass
@@ -73,8 +86,102 @@ def _match_reason(el: etree._Element, level: int) -> tuple[str, str] | None:
     if rule is not None:
         return rule.tag, rule.reason
     if level >= 1 and PANOS_ENCRYPTED_RE.search(el.text or ""):
-        return tag, "PAN-OS field-encrypted value (by content)"
+        return tag, _ENCRYPTED_REASON
     return None
+
+
+def _drop_node(node: etree._Element) -> None:
+    """Remove a comment/PI, preserving any tail text in the document."""
+    parent = node.getparent()
+    if parent is None:
+        return
+    tail = node.tail or ""
+    prev = node.getprevious()
+    if prev is not None:
+        prev.tail = (prev.tail or "") + tail
+    else:
+        parent.text = (parent.text or "") + tail
+    parent.remove(node)
+
+
+def _scrub_content(
+    root: etree._Element,
+    roottree: etree._ElementTree,
+    findings: list[Finding],
+    level: int,
+) -> None:
+    """Content pass over places the tag-driven strip can't see.
+
+    Secrets can hide outside element text: in attribute values, in tail text
+    (after a child element), or inline as URL userinfo. This pass covers all
+    three fail-closed.
+    """
+    for el in root.iter():
+        if not isinstance(el.tag, str):
+            continue
+
+        # Attribute values: rule-named attrs and encrypted content are
+        # redacted whole; URLs get their userinfo stripped, keeping the host.
+        for attr, value in el.attrib.items():
+            if not value or value == REDACTION_TOKEN:
+                continue
+            rule = rule_for_tag(attr, level)
+            if rule is not None or PANOS_ENCRYPTED_RE.search(value):
+                el.set(attr, REDACTION_TOKEN)
+                reason = rule.reason if rule is not None else _ENCRYPTED_REASON
+                findings.append(
+                    Finding(tag=f"@{attr}", reason=reason, path=roottree.getpath(el))
+                )
+                continue
+            new = _redact_userinfo(value)
+            if new != value:
+                el.set(attr, new)
+                findings.append(
+                    Finding(
+                        tag=f"@{attr}",
+                        reason=_URL_CREDS_REASON,
+                        path=roottree.getpath(el),
+                    )
+                )
+
+        # Tail text (belongs to this node, renders inside the parent element).
+        tail = el.tail
+        if tail and tail.strip() and tail.strip() != REDACTION_TOKEN:
+            if PANOS_ENCRYPTED_RE.search(tail):
+                el.tail = REDACTION_TOKEN
+                findings.append(
+                    Finding(
+                        tag=_local_tag(el),
+                        reason=f"{_ENCRYPTED_REASON} [tail text]",
+                        path=roottree.getpath(el),
+                    )
+                )
+            else:
+                new = _redact_userinfo(tail)
+                if new != tail:
+                    el.tail = new
+                    findings.append(
+                        Finding(
+                            tag=_local_tag(el),
+                            reason=_URL_CREDS_REASON,
+                            path=roottree.getpath(el),
+                        )
+                    )
+
+        # Element text: URL userinfo only (whole-value secrets were handled
+        # by the tag/content element pass above).
+        text = el.text
+        if text and text.strip() and text.strip() != REDACTION_TOKEN:
+            new = _redact_userinfo(text)
+            if new != text:
+                el.text = new
+                findings.append(
+                    Finding(
+                        tag=_local_tag(el),
+                        reason=_URL_CREDS_REASON,
+                        path=roottree.getpath(el),
+                    )
+                )
 
 
 def sanitize_tree(tree: etree._ElementTree, level: int = 1) -> Result:
@@ -85,14 +192,19 @@ def sanitize_tree(tree: etree._ElementTree, level: int = 1) -> Result:
 
     # Collect matches first; mutating the tree during iter() skips siblings.
     matched: list[tuple[etree._Element, str, str]] = []
+    droppable: list[etree._Element] = []
     for el in root.iter():
-        if not isinstance(el.tag, str):  # comments / PIs
+        if not isinstance(el.tag, str):  # comments / PIs: not config, can hide
+            droppable.append(el)  # secrets — drop them (fail-closed)
             continue
         if _already_redacted(el):  # idempotent: don't re-report cleared elements
             continue
         hit = _match_reason(el, level)
         if hit is not None:
             matched.append((el, hit[0], hit[1]))
+
+    for node in droppable:
+        _drop_node(node)
 
     for el, tag, reason in matched:
         # An earlier hit may have stripped this element's ancestor, detaching it.
@@ -102,6 +214,9 @@ def sanitize_tree(tree: etree._ElementTree, level: int = 1) -> Result:
         # Uniform token on every hit, whether the secret was in text or children.
         _redact_in_place(el)
         findings.append(Finding(tag=tag, reason=reason, path=path))
+
+    # Content pass: attributes, tail text, and inline URL credentials.
+    _scrub_content(root, roottree, findings, level)
 
     serialized = etree.tostring(tree, pretty_print=False, xml_declaration=False)
     return Result(xml=serialized, findings=findings)
